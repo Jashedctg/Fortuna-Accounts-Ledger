@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AccounTrack — লগইন</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css"/>
+</head>
+<body class="login-page">
+
+<div class="login-wrap">
+  <div class="login-box">
+    <div class="login-logo">💼</div>
+    <h1 class="login-title">AccounTrack</h1>
+    <p class="login-sub">কোম্পানি অ্যাকাউন্টিং ম্যানেজমেন্ট সিস্টেম</p>
+
+    <div id="loginError" class="alert-error" style="display:none"></div>
+
+    <div class="form-group">
+      <label>ইউজারনেম</label>
+      <input type="text" id="loginUser" placeholder="আপনার ইউজারনেম লিখুন" autocomplete="username"/>
+    </div>
+    <div class="form-group">
+      <label>পাসওয়ার্ড</label>
+      <input type="password" id="loginPass" placeholder="পাসওয়ার্ড লিখুন" autocomplete="current-password"/>
+    </div>
+    <button class="btn-primary btn-full" onclick="doLogin()">🔐 লগইন করুন</button>
+
+    <div class="login-hint">
+      <b>Admin:</b> admin / admin123 &nbsp;|&nbsp; <b>User:</b> user1 / user123
+    </div>
+  </div>
+</div>
+
+<script src="js/db.js"></script>
+<script src="js/auth.js"></script>
+<script>
+  // If already logged in, redirect
+  if(DB.getSession()) window.location.href = 'pages/dashboard.html';
+
+  document.getElementById('loginPass').addEventListener('keydown', function(e){
+    if(e.key === 'Enter') doLogin();
+  });
+
+  function doLogin(){
+    const u = document.getElementById('loginUser').value.trim();
+    const p = document.getElementById('loginPass').value;
+    const user = Auth.login(u, p);
+    if(user){
+      window.location.href = 'pages/dashboard.html';
+    } else {
+      const el = document.getElementById('loginError');
+      el.textContent = '❌ ভুল ইউজারনেম বা পাসওয়ার্ড!';
+      el.style.display = 'block';
+    }
+  }
+</script>
+</body>
+</html>

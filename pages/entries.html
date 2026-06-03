@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>এন্ট্রি তালিকা — AccounTrack</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+<div id="app"></div>
+
+<!-- Entry Modal -->
+<div class="overlay" id="entryModal" style="display:none">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="entryModalTitle">নতুন এন্ট্রি</div>
+      <button class="modal-close" onclick="closeModal('entryModal')">✕</button>
+    </div>
+    <div id="entryAlert"></div>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>তারিখ *</label>
+        <input type="date" id="eDate"/>
+      </div>
+      <div class="form-group">
+        <label>Vch Type *</label>
+        <select id="eVchType"></select>
+      </div>
+      <div class="form-group full">
+        <label>বিবরণ (Particulars) *</label>
+        <input type="text" id="eParticulars" placeholder="লেনদেনের বিবরণ লিখুন..."/>
+      </div>
+      <div class="form-group">
+        <label>Vch No *</label>
+        <input type="text" id="eVchNo" placeholder="যেমন: JV-001"/>
+      </div>
+      <div class="form-group">
+        <label>ডেবিট (৳)</label>
+        <input type="number" id="eDebit" placeholder="0.00" min="0" step="0.01" oninput="onDebitInput()"/>
+      </div>
+      <div class="form-group">
+        <label>ক্রেডিট (৳)</label>
+        <input type="number" id="eCredit" placeholder="0.00" min="0" step="0.01" oninput="onCreditInput()"/>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-green" onclick="saveEntry()">💾 সংরক্ষণ করুন</button>
+      <button class="btn btn-gray"  onclick="closeModal('entryModal')">বাতিল</button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Confirm Modal -->
+<div class="overlay" id="delModal" style="display:none">
+  <div class="modal modal-sm">
+    <div class="big-icon">⚠️</div>
+    <div class="modal-title">এন্ট্রি মুছবেন?</div>
+    <p style="color:var(--muted);margin-bottom:24px;font-size:14px;">এই কাজ পূর্বাবস্থায় ফেরানো যাবে না।</p>
+    <div class="gap-12" style="justify-content:center">
+      <button class="btn btn-red"  onclick="confirmDelete()">🗑️ হ্যাঁ, মুছুন</button>
+      <button class="btn btn-gray" onclick="closeModal('delModal')">বাতিল</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/db.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/layout.js"></script>
+<script>
+const user    = Auth.requireLogin();
+const isAdmin = user && user.role === 'admin';
+injectLayout('entries', 'এন্ট্রি তালিকা');
+
+// Populate vch type select
+const vchSel = document.getElementById('eVchType');
+VCH_TYPES.forEach(v => { const o = document.createElement('option'); o.value = o.textContent = v; vchSel.appendChild(o); });
+
+let editId    = null;
+let deleteId  = null;
+const now     = new Date();
+
+function getFilters() {
+  return {
+    year:    parseInt(document.getElementById('fYear')?.value  || now.getFullYear()),
+    month:   document.getElementById('fMonth')?.value ?? String(now.getMonth()),
+    vchType: document.getElementById('fVchType')?.value || '',
+    search:  (document.getElementById('fSearch')?.value || '').toLowerCase(),
+  };
+}
+
+function getFiltered() {
+  const f = getFilters();
+  return DB.getEntries().filter(e => {
+    if (getYear(e.date)  !== f.year) return false;
+    if (f.month !== '' && getMonth(e.date) !== parseInt(f.month)) return false;
+    if (f.vchType && e.vchType !== f.vchType) return false;
+    if (f.search && !e.particulars.toLowerCase().includes(f.search) && !e.vchNo.toLowerCase().includes(f.search)) return false;
+    return true;
+  }).sort((a, b) => new Date(a.date) - new Date(b.date));
+}
+
+function renderEntries() {
+  const entries  = DB.getEntries();
+  const filtered = getFiltered();
+  const f        = getFilters();
+
+  const years = [...new Set(entries.map(e => getYear(e.date)))].sort((a,b) => b-a);
+  if (!years.includes(now.getFullYear())) years.unshift(now.getFullYear());
+
+  const totalDebit  = filtered.reduce((s, e) => s + Number(e.debit  || 0), 0);
+  const totalCredit = filtered.reduce((s, e) => s + Number(e.credit || 0), 0);
+  const balance     = totalCredit - totalDebit;
+
+  let runBal = 0;
+  const rows = filtered.length ? filtered.map((e, i) => {
+    runBal += Number(e.credit || 0) - Number(e.debit || 0);
+    const balClass = runBal >= 0 ? 'bal-cr' : 'bal-dr';
+    const balLabel = DB.fmtMoney(Math.abs(runBal)) + ' ' + (runBal >= 0 ? 'Cr' : 'Dr');
+    return `
+      <tr>
+        <td>${i + 1}</td>
+        <td>${e.date}</td>
+        <td>${e.particulars}</td>
+        <td><span class="badge badge-blue">${e.vchType}</span></td>
+        <td>${e.vchNo}</td>
+        <td class="debit">${e.debit  ? DB.fmtMoney(e.debit)  : '—'}</td>
+        <td class="credit">${e.credit ? DB.fmtMoney(e.credit) : '—'}</td>
+        <td class="${balClass}">${balLabel}</td>
+        ${isAdmin ? `<td>
+          <div class="gap-12">
+            <button class="btn btn-blue btn-sm" onclick="openEdit('${e.id}')">✏️</button>
+            <button class="btn btn-red  btn-sm" onclick="openDelete('${e.id}')">🗑️</button>
+          </div>
+        </td>` : ''}
+      </tr>`;
+  }).join('') : `<tr class="empty-row"><td colspan="${isAdmin ? 9 : 8}">কোনো এন্ট্রি পাওয়া যায়নি</td></tr>`;
+
+  const yearOpts  = years.map(y => `<option value="${y}" ${y === f.year ? 'selected':''  }>${y}</option>`).join('');
+  const monthOpts = MONTHS_BN.map((m, i) => `<option value="${i}" ${String(i) === f.month ? 'selected':''}>${m}</option>`).join('');
+  const vchOpts   = VCH_TYPES.map(v => `<option value="${v}" ${v === f.vchType ? 'selected':''}>${v}</option>`).join('');
+
+  document.getElementById('pageContent').innerHTML = `
+    <!-- Summary Cards -->
+    <div class="stat-grid">
+      <div class="stat-card" style="--accent:#f87171">
+        <div class="stat-label">মোট ডেবিট</div>
+        <div class="stat-value">৳ ${DB.fmtMoney(totalDebit)}</div>
+      </div>
+      <div class="stat-card" style="--accent:#10b981">
+        <div class="stat-label">মোট ক্রেডিট</div>
+        <div class="stat-value">৳ ${DB.fmtMoney(totalCredit)}</div>
+      </div>
+      <div class="stat-card" style="--accent:${balance >= 0 ? '#f59e0b' : '#f87171'}">
+        <div class="stat-label">কারেন্ট ব্যালেন্স</div>
+        <div class="stat-value">৳ ${DB.fmtMoney(Math.abs(balance))}</div>
+        <div class="stat-sub">${balance >= 0 ? 'ক্রেডিট ব্যালেন্স ✅' : 'ডেবিট ব্যালেন্স ⚠️'}</div>
+      </div>
+      <div class="stat-card" style="--accent:#0ea5e9">
+        <div class="stat-label">মোট এন্ট্রি</div>
+        <div class="stat-value">${filtered.length}</div>
+      </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="filter-bar">
+      <select id="fYear"    onchange="renderEntries()"><option value="">বছর</option>${yearOpts}</select>
+      <select id="fMonth"   onchange="renderEntries()"><option value="">সব মাস</option>${monthOpts}</select>
+      <select id="fVchType" onchange="renderEntries()"><option value="">সব ধরন</option>${vchOpts}</select>
+      <input id="fSearch" type="text" placeholder="🔍 সার্চ করুন..." oninput="renderEntries()" value="${f.search}"/>
+      <button class="btn btn-green" onclick="openAdd()">➕ নতুন এন্ট্রি</button>
+    </div>
+
+    <!-- Table -->
+    <div class="table-wrap">
+      <div class="tbl-overflow">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>#</th><th>তারিখ</th><th>বিবরণ (Particulars)</th><th>Vch Type</th>
+              <th>Vch No</th><th class="right">ডেবিট (৳)</th><th class="right">ক্রেডিট (৳)</th>
+              <th class="right">ব্যালেন্স (৳)</th>
+              ${isAdmin ? '<th>অ্যাকশন</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>
+            ${rows}
+            ${filtered.length ? `
+            <tr class="total-row">
+              <td colspan="5">মোট সমষ্টি</td>
+              <td class="debit"  style="font-size:15px">${DB.fmtMoney(totalDebit)}</td>
+              <td class="credit" style="font-size:15px">${DB.fmtMoney(totalCredit)}</td>
+              <td class="${balance >= 0 ? 'bal-cr' : 'bal-dr'}" style="font-size:15px">
+                ${DB.fmtMoney(Math.abs(balance))} ${balance >= 0 ? 'Cr' : 'Dr'}
+              </td>
+              ${isAdmin ? '<td></td>' : ''}
+            </tr>` : ''}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+/* ── Add / Edit ── */
+function openAdd() {
+  editId = null;
+  document.getElementById('entryModalTitle').textContent = '➕ নতুন এন্ট্রি যোগ করুন';
+  document.getElementById('eDate').value        = todayStr();
+  document.getElementById('eParticulars').value = '';
+  document.getElementById('eVchType').value     = 'Journal';
+  document.getElementById('eVchNo').value       = '';
+  document.getElementById('eDebit').value       = '';
+  document.getElementById('eCredit').value      = '';
+  document.getElementById('entryAlert').innerHTML = '';
+  openModal('entryModal');
+}
+
+function openEdit(id) {
+  const e = DB.getEntries().find(x => x.id === id);
+  if (!e) return;
+  editId = id;
+  document.getElementById('entryModalTitle').textContent = '✏️ এন্ট্রি সম্পাদনা';
+  document.getElementById('eDate').value        = e.date;
+  document.getElementById('eParticulars').value = e.particulars;
+  document.getElementById('eVchType').value     = e.vchType;
+  document.getElementById('eVchNo').value       = e.vchNo;
+  document.getElementById('eDebit').value       = e.debit  || '';
+  document.getElementById('eCredit').value      = e.credit || '';
+  document.getElementById('entryAlert').innerHTML = '';
+  openModal('entryModal');
+}
+
+function onDebitInput()  { if(document.getElementById('eDebit').value)  document.getElementById('eCredit').value = ''; }
+function onCreditInput() { if(document.getElementById('eCredit').value) document.getElementById('eDebit').value  = ''; }
+
+function saveEntry() {
+  const date        = document.getElementById('eDate').value;
+  const particulars = document.getElementById('eParticulars').value.trim();
+  const vchType     = document.getElementById('eVchType').value;
+  const vchNo       = document.getElementById('eVchNo').value.trim();
+  const debit       = parseFloat(document.getElementById('eDebit').value)  || 0;
+  const credit      = parseFloat(document.getElementById('eCredit').value) || 0;
+
+  if (!date || !particulars || !vchNo) {
+    return showAlert('entryAlert', '❌ তারিখ, বিবরণ ও Vch No আবশ্যক!');
+  }
+  if (!debit && !credit) {
+    return showAlert('entryAlert', '❌ ডেবিট অথবা ক্রেডিট যেকোনো একটি দিন!');
+  }
+
+  const entry = { date, particulars, vchType, vchNo, debit: debit || '', credit: credit || '' };
+
+  if (editId) {
+    DB.updateEntry({ ...entry, id: editId });
+  } else {
+    DB.addEntry({ ...entry, id: DB.genId(), createdBy: user.username });
+  }
+
+  closeModal('entryModal');
+  renderEntries();
+}
+
+/* ── Delete ── */
+function openDelete(id) { deleteId = id; openModal('delModal'); }
+function confirmDelete() {
+  if (deleteId) { DB.deleteEntry(deleteId); deleteId = null; }
+  closeModal('delModal');
+  renderEntries();
+}
+
+renderEntries();
+</script>
+</body>
+</html>

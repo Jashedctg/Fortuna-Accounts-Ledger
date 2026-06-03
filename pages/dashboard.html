@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ড্যাশবোর্ড — AccounTrack</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+<div id="app"></div>
+
+<script src="../js/db.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/layout.js"></script>
+<script>
+const user = Auth.requireLogin();
+injectLayout('dashboard', 'ড্যাশবোর্ড');
+
+function renderDashboard() {
+  const entries  = DB.getEntries();
+  const now      = new Date();
+  const selYear  = document.getElementById('fYear')  ? parseInt(document.getElementById('fYear').value)  : now.getFullYear();
+  const selMonth = document.getElementById('fMonth') ? document.getElementById('fMonth').value             : '';
+
+  const years = [...new Set(entries.map(e => getYear(e.date)))].sort((a,b) => b - a);
+  if (!years.includes(now.getFullYear())) years.unshift(now.getFullYear());
+
+  const filtered = entries.filter(e => {
+    if (getYear(e.date) !== selYear) return false;
+    if (selMonth !== '' && getMonth(e.date) !== parseInt(selMonth)) return false;
+    return true;
+  });
+
+  const totalDebit  = filtered.reduce((s, e) => s + Number(e.debit  || 0), 0);
+  const totalCredit = filtered.reduce((s, e) => s + Number(e.credit || 0), 0);
+  const balance     = totalCredit - totalDebit;
+
+  // Monthly breakdown for bar chart
+  const monthly = Array.from({length: 12}, (_, i) => {
+    const mes = filtered.filter(e => getMonth(e.date) === i);
+    return {
+      name: MONTHS_BN[i].slice(0, 3),
+      debit:  mes.reduce((s, e) => s + Number(e.debit  || 0), 0),
+      credit: mes.reduce((s, e) => s + Number(e.credit || 0), 0),
+    };
+  });
+  const maxBar = Math.max(...monthly.map(m => Math.max(m.debit, m.credit)), 1);
+
+  // Recent entries (last 15)
+  const recent = [...filtered].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 15);
+
+  const yearOpts  = years.map(y => `<option value="${y}" ${y === selYear ? 'selected' : ''}>${y}</option>`).join('');
+  const monthOpts = MONTHS_BN.map((m, i) => `<option value="${i}" ${String(i) === selMonth ? 'selected' : ''}>${m}</option>`).join('');
+
+  const barCols = selMonth === '' ? monthly.map((m, i) => {
+    const dH = Math.round((m.debit  / maxBar) * 110);
+    const cH = Math.round((m.credit / maxBar) * 110);
+    return `
+      <div class="bar-group">
+        <div class="bar-col">
+          <div class="bar bar-debit"  style="height:${dH}px" title="ডেবিট: ৳${DB.fmtMoney(m.debit)}"></div>
+          <div class="bar bar-credit" style="height:${cH}px" title="ক্রেডিট: ৳${DB.fmtMoney(m.credit)}"></div>
+        </div>
+        <div class="bar-label">${m.name}</div>
+      </div>`;
+  }).join('') : '';
+
+  const recentRows = recent.length ? recent.map((e, i) => `
+    <tr>
+      <td>${e.date}</td>
+      <td>${e.particulars}</td>
+      <td><span class="badge badge-blue">${e.vchType}</span></td>
+      <td>${e.vchNo}</td>
+      <td class="debit">${e.debit  ? DB.fmtMoney(e.debit)  : '—'}</td>
+      <td class="credit">${e.credit ? DB.fmtMoney(e.credit) : '—'}</td>
+    </tr>`).join('') :
+    `<tr class="empty-row"><td colspan="6">কোনো এন্ট্রি পাওয়া যায়নি</td></tr>`;
+
+  document.getElementById('pageContent').innerHTML = `
+    <!-- Filters -->
+    <div class="filter-bar mb-20">
+      <select id="fYear" onchange="renderDashboard()">${yearOpts}</select>
+      <select id="fMonth" onchange="renderDashboard()">
+        <option value="">সব মাস</option>
+        ${monthOpts}
+      </select>
+    </div>
+
+    <!-- Stat Cards -->
+    <div class="stat-grid">
+      <div class="stat-card" style="--accent:#0ea5e9">
+        <div class="stat-label">মোট এন্ট্রি 📋</div>
+        <div class="stat-value">${filtered.length}</div>
+        <div class="stat-sub">${selMonth !== '' ? MONTHS_BN[parseInt(selMonth)] : 'সারা বছর'} ${selYear}</div>
+      </div>
+      <div class="stat-card" style="--accent:#f87171">
+        <div class="stat-label">মোট ডেবিট 📤</div>
+        <div class="stat-value">৳ ${DB.fmtMoney(totalDebit)}</div>
+        <div class="stat-sub">মোট খরচ / পরিশোধ</div>
+      </div>
+      <div class="stat-card" style="--accent:#10b981">
+        <div class="stat-label">মোট ক্রেডিট 📥</div>
+        <div class="stat-value">৳ ${DB.fmtMoney(totalCredit)}</div>
+        <div class="stat-sub">মোট আয় / প্রাপ্তি</div>
+      </div>
+      <div class="stat-card" style="--accent:${balance >= 0 ? '#f59e0b' : '#f87171'}">
+        <div class="stat-label">কারেন্ট ব্যালেন্স 💰</div>
+        <div class="stat-value">৳ ${DB.fmtMoney(Math.abs(balance))}</div>
+        <div class="stat-sub">${balance >= 0 ? '✅ ক্রেডিট ব্যালেন্স' : '⚠️ ডেবিট ব্যালেন্স'}</div>
+      </div>
+    </div>
+
+    <!-- Bar Chart -->
+    ${selMonth === '' ? `
+    <div class="chart-wrap">
+      <div class="chart-title">📅 মাসভিত্তিক সারসংক্ষেপ — ${selYear}</div>
+      <div class="bar-chart">${barCols}</div>
+      <div class="chart-legend">
+        <span><span style="color:#f87171">■</span> ডেবিট</span>
+        <span><span style="color:#34d399">■</span> ক্রেডিট</span>
+      </div>
+    </div>` : ''}
+
+    <!-- Recent Entries -->
+    <div class="table-wrap">
+      <div class="table-header">
+        <h3>সাম্প্রতিক এন্ট্রিসমূহ</h3>
+        <a href="entries.html" class="btn btn-blue btn-sm">সব দেখুন →</a>
+      </div>
+      <div class="tbl-overflow">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>তারিখ</th><th>বিবরণ (Particulars)</th><th>Vch Type</th>
+              <th>Vch No</th><th class="right">ডেবিট (৳)</th><th class="right">ক্রেডিট (৳)</th>
+            </tr>
+          </thead>
+          <tbody>${recentRows}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+renderDashboard();
+</script>
+</body>
+</html>

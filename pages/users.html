@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ইউজার ব্যবস্থাপনা — AccounTrack</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+<div id="app"></div>
+
+<!-- User Modal -->
+<div class="overlay" id="userModal" style="display:none">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-header">
+      <div class="modal-title" id="userModalTitle">নতুন ইউজার</div>
+      <button class="modal-close" onclick="closeModal('userModal')">✕</button>
+    </div>
+    <div id="userAlert"></div>
+    <div class="form-group">
+      <label>পুরো নাম *</label>
+      <input type="text" id="uName" placeholder="ইউজারের নাম"/>
+    </div>
+    <div class="form-group">
+      <label>ইউজারনেম *</label>
+      <input type="text" id="uUsername" placeholder="লগইন করতে ব্যবহার হবে"/>
+    </div>
+    <div class="form-group">
+      <label>পাসওয়ার্ড *</label>
+      <input type="password" id="uPassword" placeholder="পাসওয়ার্ড"/>
+    </div>
+    <div class="form-group">
+      <label>ভূমিকা (Role)</label>
+      <select id="uRole">
+        <option value="user">সাধারণ ইউজার</option>
+        <option value="admin">অ্যাডমিন</option>
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-green" onclick="saveUser()">💾 সংরক্ষণ</button>
+      <button class="btn btn-gray"  onclick="closeModal('userModal')">বাতিল</button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Confirm -->
+<div class="overlay" id="delUserModal" style="display:none">
+  <div class="modal modal-sm">
+    <div class="big-icon">⚠️</div>
+    <div class="modal-title">ইউজার মুছবেন?</div>
+    <p style="color:var(--muted);margin-bottom:24px;font-size:14px;">এই কাজ পূর্বাবস্থায় ফেরানো যাবে না।</p>
+    <div class="gap-12" style="justify-content:center">
+      <button class="btn btn-red"  onclick="confirmDeleteUser()">🗑️ মুছুন</button>
+      <button class="btn btn-gray" onclick="closeModal('delUserModal')">বাতিল</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/db.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/layout.js"></script>
+<script>
+const currentUser = Auth.requireAdmin();
+injectLayout('users', 'ইউজার ব্যবস্থাপনা');
+
+let editUserId   = null;
+let deleteUserId = null;
+
+function renderUsers() {
+  const users = DB.getUsers();
+  const rows  = users.map((u, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td>${u.name}</td>
+      <td>${u.username}</td>
+      <td><span class="badge ${u.role === 'admin' ? 'badge-yellow' : 'badge-blue'}">${u.role === 'admin' ? '⭐ অ্যাডমিন' : '👤 সাধারণ ইউজার'}</span></td>
+      <td>
+        <div class="gap-12">
+          <button class="btn btn-blue btn-sm" onclick="openEditUser('${u.id}')">✏️ এডিট</button>
+          <button class="btn btn-red  btn-sm" onclick="openDeleteUser('${u.id}')" ${u.id === currentUser.id ? 'disabled title="নিজেকে মুছতে পারবেন না"' : ''}>🗑️ মুছুন</button>
+        </div>
+      </td>
+    </tr>`).join('');
+
+  document.getElementById('pageContent').innerHTML = `
+    <div style="display:flex;justify-content:flex-end;margin-bottom:20px">
+      <button class="btn btn-green" onclick="openAddUser()">➕ নতুন ইউজার</button>
+    </div>
+    <div class="stat-grid" style="margin-bottom:24px">
+      <div class="stat-card" style="--accent:#0ea5e9">
+        <div class="stat-label">মোট ইউজার</div>
+        <div class="stat-value">${users.length}</div>
+      </div>
+      <div class="stat-card" style="--accent:#f59e0b">
+        <div class="stat-label">অ্যাডমিন</div>
+        <div class="stat-value">${users.filter(u => u.role === 'admin').length}</div>
+      </div>
+      <div class="stat-card" style="--accent:#0ea5e9">
+        <div class="stat-label">সাধারণ ইউজার</div>
+        <div class="stat-value">${users.filter(u => u.role === 'user').length}</div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <div class="table-header"><h3>সকল ইউজার</h3></div>
+      <div class="tbl-overflow">
+        <table class="tbl">
+          <thead>
+            <tr><th>#</th><th>নাম</th><th>ইউজারনেম</th><th>ভূমিকা</th><th>অ্যাকশন</th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function openAddUser() {
+  editUserId = null;
+  document.getElementById('userModalTitle').textContent = '➕ নতুন ইউজার';
+  ['uName','uUsername','uPassword'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('uRole').value = 'user';
+  document.getElementById('userAlert').innerHTML = '';
+  openModal('userModal');
+}
+
+function openEditUser(id) {
+  const u = DB.getUsers().find(x => x.id === id);
+  if (!u) return;
+  editUserId = id;
+  document.getElementById('userModalTitle').textContent = '✏️ ইউজার সম্পাদনা';
+  document.getElementById('uName').value     = u.name;
+  document.getElementById('uUsername').value = u.username;
+  document.getElementById('uPassword').value = u.password;
+  document.getElementById('uRole').value     = u.role;
+  document.getElementById('userAlert').innerHTML = '';
+  openModal('userModal');
+}
+
+function saveUser() {
+  const name     = document.getElementById('uName').value.trim();
+  const username = document.getElementById('uUsername').value.trim();
+  const password = document.getElementById('uPassword').value;
+  const role     = document.getElementById('uRole').value;
+
+  if (!name || !username || !password) return showAlert('userAlert', '❌ সব ঘর পূরণ করুন!');
+
+  const users = DB.getUsers();
+  if (!editUserId && users.find(u => u.username === username)) {
+    return showAlert('userAlert', '❌ এই ইউজারনেম ইতিমধ্যে ব্যবহৃত হচ্ছে!');
+  }
+
+  if (editUserId) {
+    const updated = users.map(u => u.id === editUserId ? { ...u, name, username, password, role } : u);
+    DB.saveUsers(updated);
+    // Update session if editing self
+    if (editUserId === currentUser.id) {
+      DB.setSession({ ...DB.getSession(), name, username, role });
+    }
+  } else {
+    users.push({ id: 'u' + Date.now(), name, username, password, role, createdAt: new Date().toISOString() });
+    DB.saveUsers(users);
+  }
+
+  closeModal('userModal');
+  renderUsers();
+}
+
+function openDeleteUser(id) { deleteUserId = id; openModal('delUserModal'); }
+function confirmDeleteUser() {
+  if (deleteUserId) {
+    DB.saveUsers(DB.getUsers().filter(u => u.id !== deleteUserId));
+    deleteUserId = null;
+  }
+  closeModal('delUserModal');
+  renderUsers();
+}
+
+renderUsers();
+</script>
+</body>
+</html>

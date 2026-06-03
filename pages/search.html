@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>সার্চ — AccounTrack</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+<div id="app"></div>
+<script src="../js/db.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/layout.js"></script>
+<script>
+Auth.requireLogin();
+injectLayout('search', 'সার্চ');
+
+document.getElementById('pageContent').innerHTML = `
+  <!-- Search Form -->
+  <div class="table-wrap" style="padding:24px;margin-bottom:24px">
+    <div class="section-title">🔍 উন্নত সার্চ</div>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>কীওয়ার্ড (বিবরণ / Vch No)</label>
+        <input type="text" id="sText" placeholder="সার্চ করুন..."/>
+      </div>
+      <div class="form-group">
+        <label>Vch Type</label>
+        <select id="sVchType">
+          <option value="">সব ধরন</option>
+          ${VCH_TYPES.map(v => `<option>${v}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>শুরুর তারিখ</label>
+        <input type="date" id="sFrom"/>
+      </div>
+      <div class="form-group">
+        <label>শেষের তারিখ</label>
+        <input type="date" id="sTo"/>
+      </div>
+      <div class="form-group">
+        <label>বছর</label>
+        <select id="sYear">
+          <option value="">সব বছর</option>
+          ${(() => {
+            const yrs = [...new Set(DB.getEntries().map(e => getYear(e.date)))].sort((a,b)=>b-a);
+            return yrs.map(y => `<option>${y}</option>`).join('');
+          })()}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>মাস</label>
+        <select id="sMonth">
+          <option value="">সব মাস</option>
+          ${MONTHS_BN.map((m,i) => `<option value="${i}">${m}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div style="display:flex;gap:12px;margin-top:4px">
+      <button class="btn btn-primary" onclick="doSearch()">🔍 সার্চ করুন</button>
+      <button class="btn btn-gray" onclick="clearSearch()">🔄 পরিষ্কার করুন</button>
+    </div>
+  </div>
+
+  <div id="searchResults"></div>
+`;
+
+// Enter key triggers search
+document.getElementById('sText').addEventListener('keydown', e => { if(e.key==='Enter') doSearch(); });
+
+function doSearch() {
+  const text    = document.getElementById('sText').value.trim().toLowerCase();
+  const vchType = document.getElementById('sVchType').value;
+  const from    = document.getElementById('sFrom').value;
+  const to      = document.getElementById('sTo').value;
+  const year    = document.getElementById('sYear').value;
+  const month   = document.getElementById('sMonth').value;
+
+  const results = DB.getEntries().filter(e => {
+    if (text    && !e.particulars.toLowerCase().includes(text) && !e.vchNo.toLowerCase().includes(text)) return false;
+    if (vchType && e.vchType !== vchType) return false;
+    if (from    && e.date < from) return false;
+    if (to      && e.date > to)   return false;
+    if (year    && getYear(e.date)  !== parseInt(year))  return false;
+    if (month   && getMonth(e.date) !== parseInt(month)) return false;
+    return true;
+  }).sort((a, b) => new Date(a.date) - new Date(b.date));
+
+  const totalDebit  = results.reduce((s, e) => s + Number(e.debit  || 0), 0);
+  const totalCredit = results.reduce((s, e) => s + Number(e.credit || 0), 0);
+  const balance     = totalCredit - totalDebit;
+
+  const rows = results.length ? results.map((e, i) => `
+    <tr>
+      <td>${i+1}</td>
+      <td>${e.date}</td>
+      <td>${e.particulars}</td>
+      <td><span class="badge badge-blue">${e.vchType}</span></td>
+      <td>${e.vchNo}</td>
+      <td class="debit">${e.debit  ? DB.fmtMoney(e.debit)  : '—'}</td>
+      <td class="credit">${e.credit ? DB.fmtMoney(e.credit) : '—'}</td>
+    </tr>`).join('') :
+    `<tr class="empty-row"><td colspan="7">কোনো ফলাফল পাওয়া যায়নি</td></tr>`;
+
+  document.getElementById('searchResults').innerHTML = `
+    <div class="stat-grid" style="margin-bottom:20px">
+      <div class="stat-card" style="--accent:#0ea5e9">
+        <div class="stat-label">ফলাফল পাওয়া গেছে</div>
+        <div class="stat-value">${results.length}টি</div>
+      </div>
+      <div class="stat-card" style="--accent:#f87171">
+        <div class="stat-label">মোট ডেবিট</div>
+        <div class="stat-value">৳ ${DB.fmtMoney(totalDebit)}</div>
+      </div>
+      <div class="stat-card" style="--accent:#10b981">
+        <div class="stat-label">মোট ক্রেডিট</div>
+        <div class="stat-value">৳ ${DB.fmtMoney(totalCredit)}</div>
+      </div>
+      <div class="stat-card" style="--accent:${balance>=0?'#f59e0b':'#f87171'}">
+        <div class="stat-label">ব্যালেন্স</div>
+        <div class="stat-value">৳ ${DB.fmtMoney(Math.abs(balance))}</div>
+        <div class="stat-sub">${balance>=0?'ক্রেডিট':'ডেবিট'} ব্যালেন্স</div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <div class="tbl-overflow">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>#</th><th>তারিখ</th><th>বিবরণ (Particulars)</th>
+              <th>Vch Type</th><th>Vch No</th>
+              <th class="right">ডেবিট (৳)</th><th class="right">ক্রেডিট (৳)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows}
+            ${results.length ? `
+            <tr class="total-row">
+              <td colspan="5">মোট</td>
+              <td class="debit">${DB.fmtMoney(totalDebit)}</td>
+              <td class="credit">${DB.fmtMoney(totalCredit)}</td>
+            </tr>` : ''}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function clearSearch() {
+  ['sText','sFrom','sTo'].forEach(id => document.getElementById(id).value = '');
+  ['sVchType','sYear','sMonth'].forEach(id => document.getElementById(id).selectedIndex = 0);
+  document.getElementById('searchResults').innerHTML = '';
+}
+</script>
+</body>
+</html>
